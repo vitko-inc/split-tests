@@ -5,15 +5,17 @@ The deny-list holds SHA-256 hashes, not words, so this file and the list can be
 public without revealing what they guard against. Each line of
 denylist.sha256 is "<hash> i" (matched case-insensitively) or "<hash> c"
 (matched exactly). Terms are compared as whole tokens: words, dotted or dashed
-names and their parts, and two-word phrases.
+names and their parts, and two-word phrases. Generic non-secret patterns (such
+as standalone 12-digit numeric identifiers and US cloud region codes) are also
+checked.
 
 Checks, in any combination:
   scan.py                      tracked files (git ls-files) and their paths
   scan.py --git-log RANGE      commit messages in RANGE (for example origin/main..HEAD, or --all)
   scan.py --text NAME          text on stdin (a pull request title and body, a branch name)
 
-Findings print file:line and the hash of the term, never the term itself.
-A justified exception goes in allowlist.txt as "<path glob> <hash>  # reason".
+Findings print file:line and the hash or rule name, never the term itself.
+A justified exception goes in allowlist.txt as "<path glob> <hash-or-rule>  # reason".
 Standard library only; Python 3.8+.
 """
 import argparse, fnmatch, hashlib, os, re, subprocess, sys
@@ -23,6 +25,10 @@ TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/@:-]*")
 SEP = re.compile(r"([._/@:-])")
 WORD = re.compile(r"[A-Za-z0-9]+")
 MAX_PARTS = 6
+PATTERNS = (
+    ("pattern:12-digit-id", re.compile(r"(?<![A-Za-z0-9])\d{12}(?![A-Za-z0-9])")),
+    ("pattern:cloud-region", re.compile(r"(?<![A-Za-z0-9])us-(?:east|west|central)-?\d+(?![A-Za-z0-9])", re.IGNORECASE)),
+)
 
 
 def h(s):
@@ -76,7 +82,27 @@ def scan_text(name, text, ci, cs, allow):
                 if any(fnmatch.fnmatch(name, g) and d == digest for g, d in allow):
                     continue
                 found.append((name, n, digest))
+        for label, pat in PATTERNS:
+            if pat.search(line):
+                if any(fnmatch.fnmatch(name, g) and d == label for g, d in allow):
+                    continue
+                found.append((name, n, label))
     return found
+
+
+def _normalize_argv(argv):
+    """Allow --git-log values starting with '-' (for example '--git-log --all')."""
+    known = {"-h", "--help", "--no-files", "--text"}
+    out = []
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--git-log" and i + 1 < len(argv) and argv[i + 1].startswith("-") and argv[i + 1] not in known:
+            out.append("--git-log=" + argv[i + 1])
+            i += 2
+        else:
+            out.append(argv[i])
+            i += 1
+    return out
 
 
 def main():
@@ -84,7 +110,7 @@ def main():
     ap.add_argument("--git-log", metavar="RANGE", help="scan commit messages in this range")
     ap.add_argument("--text", metavar="NAME", help="scan stdin, reported as NAME")
     ap.add_argument("--no-files", action="store_true", help="don't scan tracked files")
-    a = ap.parse_args()
+    a = ap.parse_args(_normalize_argv(sys.argv[1:]))
     ci, cs = load_deny()
     allow = load_allow()
     found = []
@@ -103,7 +129,7 @@ def main():
             except UnicodeDecodeError:
                 # Binary files can't be scanned; only image formats are expected in this repository.
                 if not path.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico")):
-                    found.append(f"{path}: binary file that the scan can't read; publish it as text or .gz")
+                    found.append((path, 0, "binary-file"))
                 continue
             except (IsADirectoryError, FileNotFoundError):
                 continue
@@ -119,8 +145,13 @@ def main():
         found += scan_text("commit identities", "\n".join(sorted(set(idents.splitlines()))), ci, cs, allow)
     if a.text:
         found += scan_text(a.text, sys.stdin.read(), ci, cs, allow)
-    for name, n, digest in sorted(set(found)):
-        print(f"{name}:{n}: internal term (sha256 {digest[:16]}). Remove it, or allowlist it with a reason.")
+    for name, n, kind in sorted(set(found)):
+        if kind == "binary-file":
+            print(f"{name}: binary file that the scan can't read; publish it as text or .gz")
+        elif kind.startswith("pattern:"):
+            print(f"{name}:{n}: disallowed pattern ({kind}). Remove it, or allowlist it with a reason.")
+        else:
+            print(f"{name}:{n}: internal term (sha256 {kind[:16]}). Remove it, or allowlist it with a reason.")
     if found:
         print(f"\n{len(set(found))} finding(s). See the note at the top of {os.path.relpath(__file__)}.", file=sys.stderr)
         return 1

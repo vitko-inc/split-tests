@@ -22,7 +22,7 @@ jobs:
       - name: Files
         run: python3 .github/disclosure/scan.py
       - name: Commit messages
-        run: python3 .github/disclosure/scan.py --no-files --git-log HEAD
+        run: python3 .github/disclosure/scan.py --no-files --git-log=HEAD
       - name: Pull request title, body and branch
         if: github.event_name == 'pull_request'
         env:
