@@ -17,16 +17,19 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Scan
+      - name: Files
+        run: python3 .github/disclosure/scan.py
+      - name: Commit messages
+        run: python3 .github/disclosure/scan.py --no-files --git-log HEAD
+      - name: Pull request title, body and branch
+        if: github.event_name == 'pull_request'
         env:
-          IDENTIFIER_PATTERNS: ${{ secrets.IDENTIFIER_PATTERNS }}
-        run: |
-          if [ -z "$IDENTIFIER_PATTERNS" ]; then
-            echo "::notice::The identifier scan runs on maintainers' pushes (its pattern list is not available here)."
-            exit 0
-          fi
-          bash .github/scan.sh .
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BRANCH: ${{ github.head_ref }}
+        run: printf '%s\n%s\n%s\n' "$PR_TITLE" "$PR_BRANCH" "$PR_BODY" | python3 .github/disclosure/scan.py --text pull-request
 
   runs-everywhere:
     name: runs all tests on a GitHub-hosted runner (${{ matrix.os }})
