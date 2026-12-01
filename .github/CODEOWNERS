@@ -1,0 +1,4 @@
+# Protect the disclosure scanner, CI workflows, and this ownership file.
+/.github/disclosure/ @josephvitko
+/.github/workflows/ @josephvitko
+/.github/CODEOWNERS @josephvitko

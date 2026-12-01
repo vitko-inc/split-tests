@@ -7,7 +7,8 @@ denylist.sha256 is "<hash> i" (matched case-insensitively) or "<hash> c"
 (matched exactly). Terms are compared as whole tokens: words, dotted or dashed
 names and their parts, and two-word phrases. Generic non-secret patterns (such
 as standalone 12-digit numeric identifiers and US cloud region codes) are also
-checked.
+checked. Input text is Unicode-normalized (NFKC) before token and pattern
+matching.
 
 Checks, in any combination:
   scan.py                      tracked files (git ls-files) and their paths
@@ -18,7 +19,7 @@ Findings print file:line and the hash or rule name, never the term itself.
 A justified exception goes in allowlist.txt as "<path glob> <hash-or-rule>  # reason".
 Standard library only; Python 3.8+.
 """
-import argparse, fnmatch, hashlib, os, re, subprocess, sys
+import argparse, fnmatch, hashlib, os, re, subprocess, sys, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/@:-]*")
@@ -75,6 +76,7 @@ def candidates(line):
 
 
 def scan_text(name, text, ci, cs, allow):
+    text = unicodedata.normalize("NFKC", text)
     found = []
     for n, line in enumerate(text.splitlines(), 1):
         for c in set(candidates(line)):
