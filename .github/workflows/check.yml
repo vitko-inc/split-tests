@@ -19,17 +19,34 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Checkout base disclosure scanner
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .disclosure-base
+          sparse-checkout: .github/disclosure
+          persist-credentials: false
+      - name: Select disclosure scanner
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "DISCLOSURE_SCANNER=.disclosure-base/.github/disclosure/scan.py" >> "$GITHUB_ENV"
+          else
+            echo "DISCLOSURE_SCANNER=.github/disclosure/scan.py" >> "$GITHUB_ENV"
+          fi
       - name: Files
-        run: python3 .github/disclosure/scan.py
+        run: python3 "$DISCLOSURE_SCANNER"
       - name: Commit messages
-        run: python3 .github/disclosure/scan.py --no-files --git-log=HEAD
+        run: python3 "$DISCLOSURE_SCANNER" --no-files --git-log=HEAD
       - name: Pull request title, body and branch
         if: github.event_name == 'pull_request'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_BRANCH: ${{ github.head_ref }}
-        run: printf '%s\n%s\n%s\n' "$PR_TITLE" "$PR_BRANCH" "$PR_BODY" | python3 .github/disclosure/scan.py --text pull-request
+        run: printf '%s\n%s\n%s\n' "$PR_TITLE" "$PR_BRANCH" "$PR_BODY" | python3 "$DISCLOSURE_SCANNER" --text pull-request
 
   runs-everywhere:
     name: runs all tests on a GitHub-hosted runner (${{ matrix.os }})
